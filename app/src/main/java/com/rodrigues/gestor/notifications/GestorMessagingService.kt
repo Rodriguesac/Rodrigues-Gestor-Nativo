@@ -2,16 +2,20 @@ package com.rodrigues.gestor.notifications
 
 import com.google.firebase.messaging.FirebaseMessagingService
 import com.google.firebase.messaging.RemoteMessage
+import com.rodrigues.gestor.data.GestorCredentials
 import java.util.concurrent.TimeUnit
 
 class GestorMessagingService : FirebaseMessagingService() {
     override fun onNewToken(token: String) {
         super.onNewToken(token)
+        GestorCredentials.load(this)
         DeviceRegistrar.register(token)
     }
 
     override fun onMessageReceived(message: RemoteMessage) {
         super.onMessageReceived(message)
+        GestorCredentials.load(this)
+        if (GestorCredentials.session.isBlank()) return
         NotificationHelper.createChannels(this)
         val data = message.data
         val type = (data["type"] ?: data["tipo"] ?: "").uppercase()

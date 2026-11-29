@@ -32,12 +32,14 @@ class GestorConnectionService : Service() {
             CONNECTION_NOTIFICATION_ID,
             NotificationHelper.connectionNotification(this, "Conectando à central de pedidos…")
         )
+        if (GestorCredentials.session.isBlank()) { stopSelf(); return }
         FirebaseMessaging.getInstance().token.addOnSuccessListener(DeviceRegistrar::register)
         listenOrders()
     }
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
-        if (GestorCredentials.pin.length != 6) GestorCredentials.load(this)
+        if (GestorCredentials.session.isBlank()) GestorCredentials.load(this)
+        if (GestorCredentials.session.isBlank()) { stopSelf(); return START_NOT_STICKY }
         if (orderListener == null) listenOrders()
         if (intent?.action == ACTION_ACCEPT_FROM_NOTIFICATION) {
             val id = intent.getStringExtra(OrderActionReceiver.EXTRA_ORDER_ID).orEmpty()
@@ -72,7 +74,8 @@ class GestorConnectionService : Service() {
             intervalMs = 5_000L,
             onData = { orders -> handleOrders(orders) },
             onError = {
-                updateConnectionNotification("Sem conexão • tentando novamente", knownPending.size)
+                if (GestorCredentials.session.isBlank()) { OrderRingService.stop(this); stopSelf() }
+                else updateConnectionNotification("Sem conexão • tentando novamente", knownPending.size)
             }
         )
     }
@@ -181,6 +184,8 @@ class GestorConnectionService : Service() {
         private val CANCELED_STATUSES = setOf("CANCELADO", "CANCELADA", "CANCELED", "CANCELLED")
 
         fun start(context: Context) {
+            GestorCredentials.load(context)
+            if (GestorCredentials.session.isBlank()) return
             try {
                 ContextCompat.startForegroundService(
                     context,

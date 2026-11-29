@@ -37,7 +37,7 @@ class MainActivity : ComponentActivity() {
 
     private val notificationPermission =
         registerForActivityResult(ActivityResultContracts.RequestPermission()) {
-            if (GestorCredentials.pin.length == 6) enableOrderMonitoring()
+            if (GestorCredentials.session.isNotBlank()) enableOrderMonitoring()
         }
 
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -90,7 +90,7 @@ class MainActivity : ComponentActivity() {
 
         NotificationHelper.createChannels(this)
         requestNotificationsIfNeeded()
-        if (GestorCredentials.pin.length == 6) enableOrderMonitoring()
+        if (GestorCredentials.session.isNotBlank()) enableOrderMonitoring()
 
         val view = WebView(this)
         webView = view
@@ -137,7 +137,7 @@ class MainActivity : ComponentActivity() {
     }
 
     fun enableOrderMonitoring() {
-        if (GestorCredentials.pin.length != 6) return
+        if (GestorCredentials.session.isBlank()) return
         FirebaseMessaging.getInstance().token.addOnSuccessListener(DeviceRegistrar::register)
         GestorConnectionService.start(this)
     }
@@ -147,15 +147,16 @@ class MainActivity : ComponentActivity() {
         VoiceAssistantService.stop(this)
         com.rodrigues.gestor.notifications.OrderRingService.stop(this)
         FirebaseMessaging.getInstance().unsubscribeFromTopic("gestor-pedidos")
+        FirebaseMessaging.getInstance().deleteToken()
     }
 
     private fun deliverRequestedOrder() {
         val id = requestedOrderId?.trim().orEmpty()
         if (id.isBlank()) return
         requestedOrderId = null
-        val safe = id.replace("\\", "\\\\").replace("'", "\\'")
+        val safe = org.json.JSONObject.quote(id)
         webView?.evaluateJavascript(
-            "window.dispatchEvent(new CustomEvent('native:open-order',{detail:{id:'$safe'}}));",
+            "window.__requestedOrderId=$safe;window.dispatchEvent(new CustomEvent('native:open-order',{detail:{id:$safe}}));",
             null,
         )
     }
@@ -171,7 +172,7 @@ class MainActivity : ComponentActivity() {
     override fun onResume() {
         super.onResume()
         if (appStarted) {
-            if (GestorCredentials.pin.length == 6) GestorConnectionService.start(this)
+            if (GestorCredentials.session.isNotBlank()) GestorConnectionService.start(this)
             webView?.onResume()
         }
     }
@@ -205,7 +206,7 @@ class MainActivity : ComponentActivity() {
         ) {
             notificationPermission.launch(Manifest.permission.POST_NOTIFICATIONS)
         } else {
-            if (GestorCredentials.pin.length == 6) enableOrderMonitoring()
+            if (GestorCredentials.session.isNotBlank()) enableOrderMonitoring()
         }
     }
 

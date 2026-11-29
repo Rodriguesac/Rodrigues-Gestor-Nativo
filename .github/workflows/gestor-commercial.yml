@@ -1,0 +1,148 @@
+name: Gestor 3.4.1 - APK com assinatura permanente
+on:
+  push:
+    branches: [rac-print]
+    paths:
+      - 'app/**'
+      - 'web/**'
+      - 'scripts/**'
+      - '.github/workflows/gestor-commercial.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: gestor-permanent-candidate
+  cancel-in-progress: false
+jobs:
+  build:
+    if: github.ref == 'refs/heads/rac-print'
+    runs-on: ubuntu-latest
+    timeout-minutes: 35
+    permissions:
+      contents: read
+      id-token: write
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Testar e compilar interface
+        working-directory: web
+        run: npm ci --no-audit --no-fund && npm test && npm run build
+      - name: Embutir interface e voz
+        run: |
+          set -euo pipefail
+          mkdir -p app/src/main/assets/web app/src/main/assets/model-pt
+          cp -R web/dist/. app/src/main/assets/web/
+          curl -Lf --retry 3 -o "$RUNNER_TEMP/vosk.zip" https://alphacephei.com/vosk/models/vosk-model-small-pt-0.3.zip
+          unzip -q "$RUNNER_TEMP/vosk.zip" -d "$RUNNER_TEMP"
+          cp -R "$RUNNER_TEMP/vosk-model-small-pt-0.3/." app/src/main/assets/model-pt/
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - name: Instalar SDK
+        run: |
+          "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" "platforms;android-36" "build-tools;35.0.0"
+      - uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: '8.13'
+      - name: Obter chave permanente exclusiva pelo cofre OIDC
+        shell: bash
+        run: |
+          set -euo pipefail
+          umask 077
+          DIR="$RUNNER_TEMP/rac-gestor-key"
+          mkdir -p "$DIR"
+          TOKEN=$(curl -fsS -H "Authorization: bearer $ACTIONS_ID_TOKEN_REQUEST_TOKEN" "${ACTIONS_ID_TOKEN_REQUEST_URL}&audience=rac-gestor-android-signing-v1" | python3 -c 'import json,sys; print(json.load(sys.stdin)["value"])')
+          echo "::add-mask::$TOKEN"
+          ENDPOINT="https://fdqqwdplprzpqufpgdrm.supabase.co/functions/v1/rac-gestor-signing-v1"
+          curl -fsS -H "Authorization: Bearer $TOKEN" -H "Content-Type: application/json" --data '{}' "$ENDPOINT" -o "$DIR/response.json"
+          if python3 -c 'import json,sys;sys.exit(0 if json.load(open(sys.argv[1])).get("present") is False else 1)' "$DIR/response.json"; then
+            export GESTOR_SIGNING_PASSWORD=$(openssl rand -hex 32)
+            echo "::add-mask::$GESTOR_SIGNING_PASSWORD"
+            keytool -genkeypair -keystore "$DIR/new.p12" -storetype PKCS12 -alias rac-gestor -keyalg RSA -keysize 3072 -validity 10950 -dname "CN=Rodrigues Gestor,O=Rodrigues Acai e Cia,C=BR" -storepass:env GESTOR_SIGNING_PASSWORD -keypass:env GESTOR_SIGNING_PASSWORD
+            CERT=$(keytool -exportcert -alias rac-gestor -keystore "$DIR/new.p12" -storetype PKCS12 -storepass:env GESTOR_SIGNING_PASSWORD | sha256sum | cut -d' ' -f1)
+            python3 - "$DIR" "$CERT" <<'PY'
+          import base64,json,os,pathlib,sys
+          p=pathlib.Path(sys.argv[1])
+          (p/"candidate.json").write_text(json.dumps({"candidate":{"alias":"rac-gestor","password":os.environ["GESTOR_SIGNING_PASSWORD"],"certificate_sha256":sys.argv[2],"keystore_b64":base64.b64encode((p/"new.p12").read_bytes()).decode()}}))
+          PY
+            curl -fsS -H "Authorization: Bearer $TOKEN" -H "Content-Type: application/json" --data-binary @"$DIR/candidate.json" "$ENDPOINT" -o "$DIR/response.json"
+          fi
+          python3 - "$DIR" <<'PY'
+          import json,base64,pathlib,sys,re
+          p=pathlib.Path(sys.argv[1]);result=json.loads((p/"response.json").read_text())
+          assert result["ok"] and result["present"]
+          k=result["key"]
+          assert k["alias"]=="rac-gestor" and re.fullmatch(r"[a-f0-9]{64}",k["password"]) and re.fullmatch(r"[a-f0-9]{64}",k["certificate_sha256"])
+          (p/"permanent.p12").write_bytes(base64.b64decode(k["keystore_b64"],validate=True))
+          (p/"password").write_text(k["password"])
+          (p/"cert").write_text(k["certificate_sha256"])
+          PY
+          export GESTOR_SIGNING_PASSWORD=$(cat "$DIR/password")
+          echo "::add-mask::$GESTOR_SIGNING_PASSWORD"
+          EXPECTED=$(cat "$DIR/cert")
+          ACTUAL=$(keytool -exportcert -alias rac-gestor -keystore "$DIR/permanent.p12" -storetype PKCS12 -storepass:env GESTOR_SIGNING_PASSWORD | sha256sum | cut -d' ' -f1)
+          test "$ACTUAL" = "$EXPECTED"
+          printf 'GESTOR_SIGNING_KEYSTORE_PATH=%s\nGESTOR_SIGNING_PASSWORD=%s\nGESTOR_SIGNING_CERT_SHA256=%s\n' "$DIR/permanent.p12" "$GESTOR_SIGNING_PASSWORD" "$EXPECTED" >> "$GITHUB_ENV"
+          rm -f "$DIR/response.json" "$DIR/candidate.json" "$DIR/new.p12" "$DIR/password"
+          echo "Certificado permanente conferido."
+      - name: Integrar serviço nativo Supabase
+        run: python3 scripts/patch-supabase-orders.py
+      - name: Compilar release assinado
+        run: gradle --no-daemon :app:testReleaseUnitTest :app:assembleRelease --stacktrace
+      - name: Verificar identidade e integridade do APK
+        run: |
+          set -euo pipefail
+          mkdir -p dist
+          cp app/build/outputs/apk/release/app-release.apk dist/Rodrigues-Gestor-3.4.1.apk
+          APK=dist/Rodrigues-Gestor-3.4.1.apk
+          unzip -tq "$APK"
+          "$ANDROID_HOME/build-tools/35.0.0/apksigner" verify --verbose --print-certs "$APK" > "$RUNNER_TEMP/gestor-cert.txt"
+          CERT=$(sed -n 's/^Signer #1 certificate SHA-256 digest: //p' "$RUNNER_TEMP/gestor-cert.txt")
+          test "$CERT" = "$GESTOR_SIGNING_CERT_SHA256"
+          "$ANDROID_HOME/build-tools/35.0.0/aapt" dump badging "$APK" > "$RUNNER_TEMP/gestor-package.txt"
+          grep -F "package: name='com.rodrigues.gestor' versionCode='26' versionName='3.4.1'" "$RUNNER_TEMP/gestor-package.txt"
+          grep -F "sdkVersion:'23'" "$RUNNER_TEMP/gestor-package.txt"
+          (cd dist && sha256sum Rodrigues-Gestor-3.4.1.apk > SHA256SUMS)
+          printf '%s\n' "$CERT" > dist/CERTIFICATE-SHA256
+          echo "APK release verificado com assinatura permanente."
+      - uses: actions/upload-artifact@v4
+        with:
+          name: Rodrigues-Gestor-3.4.1-assinado
+          path: dist/
+          if-no-files-found: error
+          retention-days: 30
+      - name: Limpar material privado
+        if: always()
+        run: rm -rf "$RUNNER_TEMP/rac-gestor-key"
+  release:
+    needs: build
+    if: github.ref == 'refs/heads/rac-print'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: Rodrigues-Gestor-3.4.1-assinado
+          path: dist
+      - name: Publicar APK permanente para validação no aparelho
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          (cd dist && sha256sum -c SHA256SUMS)
+          TAG=gestor-acai-v3.4.1
+          if gh release view "$TAG" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
+            echo "A versão já existe; não sobrescreva uma versão permanente." >&2
+            exit 1
+          fi
+          gh release create "$TAG" dist/Rodrigues-Gestor-3.4.1.apk dist/SHA256SUMS dist/CERTIFICATE-SHA256 --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" --title "Rodrigues Gestor 3.4.1 — assinatura permanente" --notes "APK release com assinatura permanente, integração Supabase e testes automatizados. Pré-lançamento para validação no aparelho e na impressora física. Os APKs anteriores usavam assinatura de teste; a primeira instalação permanente pode exigir substituir a instalação local." --prerelease
+          gh release download "$TAG" --repo "$GITHUB_REPOSITORY" --pattern Rodrigues-Gestor-3.4.1.apk --dir "$RUNNER_TEMP/public"
+          cp dist/SHA256SUMS "$RUNNER_TEMP/public/"
+          (cd "$RUNNER_TEMP/public" && sha256sum -c SHA256SUMS)
+          echo "Publicação e arquivo distribuído conferidos."

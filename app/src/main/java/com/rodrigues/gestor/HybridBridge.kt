@@ -47,8 +47,14 @@ class HybridBridge(
 
     @JavascriptInterface
     fun setSession(token: String) {
-        activity.getSharedPreferences("rodrigues_gestor_secure", Context.MODE_PRIVATE)
-            .edit().putString("app_session_token", token).apply()
+        if (token.isBlank()) {
+            GestorCredentials.clear()
+            activity.getSharedPreferences("rodrigues_voice", Context.MODE_PRIVATE).edit().remove("gestor_app_session").apply()
+            activity.runOnUiThread { (activity as? MainActivity)?.disableOrderMonitoring() }
+        } else {
+            GestorCredentials.saveSession(activity, token)
+            activity.runOnUiThread { (activity as? MainActivity)?.enableOrderMonitoring() }
+        }
     }
 
     @JavascriptInterface

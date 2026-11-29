@@ -19,7 +19,7 @@ import java.util.concurrent.atomic.AtomicInteger
 import java.util.concurrent.atomic.AtomicLong
 
 object SupabaseOrdersApi {
-    private const val ENDPOINT = "https://fdqqwdplprzpqufpgdrm.supabase.co/functions/v1/gestor-orders"
+    private const val ENDPOINT = "https://fdqqwdplprzpqufpgdrm.supabase.co/functions/v1/gestor-app-api"
     private const val ANON_KEY = "eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6ImZkcXF3ZHBscHJ6cHF1ZnBnZHJtIiwicm9sZSI6ImFub24iLCJpYXQiOjE3OTA3NjkwNzcsImV4cCI6MjEwNjM0NTA3N30.4eKobxZb_ULIykZBbV4xQHb9tCG8YochcC13MurqBY0"
     private const val REALTIME_URL = "wss://fdqqwdplprzpqufpgdrm.supabase.co/realtime/v1/websocket?apikey=" + ANON_KEY + "&vsn=1.0.0"
     private val mainHandler = Handler(Looper.getMainLooper())
@@ -215,7 +215,7 @@ object SupabaseOrdersApi {
     }
 
     private fun fetchOrders(): List<Order> {
-        val response = request(JSONObject().put("action", "list").put("limit", 120))
+        val response = request(JSONObject().put("action", "orders").put("include_recent", true))
         val rows = response.optJSONArray("orders") ?: JSONArray()
         return buildList {
             for (index in 0 until rows.length()) {
@@ -273,10 +273,20 @@ object SupabaseOrdersApi {
     }
 
     private fun request(payload: JSONObject): JSONObject {
-        val pin = GestorCredentials.pin.trim()
-        if (pin.length != 6) {
-            throw IllegalStateException("PIN do Gestor não configurado. Feche e abra o aplicativo.")
-        }
+        val token = GestorCredentials.session.trim()
+        if (token.isBlank()) throw IllegalStateException("Entre no Gestor para sincronizar pedidos.")
+        val action = payload.optString("action")
+        val requestBody = if (action in setOf("status", "cancel", "finish_pickup")) {
+            val target = when (action) {
+                "cancel" -> "CANCELADO"
+                "finish_pickup" -> "CONCLUIDO"
+                else -> payload.optString("status")
+            }
+            val patch = JSONObject().put("status", target)
+            if (action == "cancel") patch.put("cancellation_reason", payload.optString("reason"))
+            JSONObject().put("action", "update_order").put("order_id", payload.optString("orderId")).put("patch", patch)
+        } else payload
+        requestBody.put("session_token", token)
 
         val connection = (URL(ENDPOINT).openConnection() as HttpURLConnection).apply {
             requestMethod = "POST"
@@ -286,12 +296,12 @@ object SupabaseOrdersApi {
             useCaches = false
             setRequestProperty("Content-Type", "application/json; charset=utf-8")
             setRequestProperty("Accept", "application/json")
-            setRequestProperty("x-gestor-pin", pin)
+            setRequestProperty("Origin", "https://appassets.androidplatform.net")
         }
 
         try {
             connection.outputStream.use { output ->
-                output.write(payload.toString().toByteArray(Charsets.UTF_8))
+                output.write(requestBody.toString().toByteArray(Charsets.UTF_8))
             }
             val code = connection.responseCode
             val stream = if (code in 200..299) connection.inputStream else connection.errorStream
@@ -299,8 +309,8 @@ object SupabaseOrdersApi {
             val json = if (body.isBlank()) JSONObject() else JSONObject(body)
 
             if (code == 401) {
-                GestorCredentials.clear()
-                throw IllegalStateException("PIN do Gestor inválido. Feche e abra o aplicativo para digitar novamente.")
+                if (GestorCredentials.session == token) GestorCredentials.clear()
+                throw IllegalStateException("Sessão expirada. Entre novamente no Gestor.")
             }
             if (code !in 200..299 || !json.optBoolean("ok", false)) {
                 val error = json.optString("error").ifBlank { "Falha ao acessar pedidos do Supabase ($code)." }

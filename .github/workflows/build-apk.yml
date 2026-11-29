@@ -3,7 +3,7 @@ name: Gerar APK Rodrigues Gestor Hybrid
 on:
   workflow_dispatch:
   push:
-    branches: [ "main", "master", "feature/rodrigues-voz-v1", "work/gestor-mobile-refino-2026-09-29", "rac-print" ]
+    branches: [ "main", "master", "feature/rodrigues-voz-v1", "work/gestor-mobile-refino-2026-09-29" ]
 
 permissions:
   contents: read
@@ -100,7 +100,7 @@ jobs:
     name: Publicar link direto do APK
     runs-on: ubuntu-latest
     needs: build
-    if: github.ref == 'refs/heads/rac-print'
+    if: false
     permissions:
       contents: write
     steps:

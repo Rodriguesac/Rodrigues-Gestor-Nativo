@@ -138,28 +138,9 @@ object VoiceRemoteApi {
     }
 
     private fun <T> withSession(context: Context, block: (String) -> T): T {
-        val prefs = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
-        var token = prefs.getString(KEY_SESSION, null).orEmpty()
-        if (token.isBlank()) {
-            token = login()
-            prefs.edit().putString(KEY_SESSION, token).apply()
-        }
-        return try {
-            block(token)
-        } catch (error: HttpError) {
-            if (error.code != 401) throw error
-            token = login()
-            prefs.edit().putString(KEY_SESSION, token).apply()
-            block(token)
-        }
-    }
-
-    private fun login(): String {
-        val pin = GestorCredentials.pin.trim()
-        if (pin.length != 6) error("PIN do Gestor não configurado.")
-        val response = appRequest(JSONObject().put("action", "login").put("pin", pin))
-        return response.optString("session_token").takeIf { it.isNotBlank() }
-            ?: error("Não foi possível iniciar a sessão de voz.")
+        val token = GestorCredentials.session
+        if (token.isBlank()) error("Entre no Gestor para usar comandos de voz.")
+        return block(token)
     }
 
     private class HttpError(val code: Int, message: String) : IllegalStateException(message)

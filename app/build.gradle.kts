@@ -12,15 +12,27 @@ android {
         applicationId = "com.rodrigues.gestor"
         minSdk = 23
         targetSdk = 36
-        versionCode = 25
-        versionName = "3.4.0"
+        versionCode = 26
+        versionName = "3.4.1"
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
         vectorDrawables.useSupportLibrary = true
     }
 
+    val permanentKey = System.getenv("GESTOR_SIGNING_KEYSTORE_PATH")
+    val permanentPassword = System.getenv("GESTOR_SIGNING_PASSWORD")
+    if (!permanentKey.isNullOrBlank() && !permanentPassword.isNullOrBlank()) {
+        signingConfigs.create("permanent") {
+            storeFile = file(permanentKey)
+            storePassword = permanentPassword
+            keyAlias = "rac-gestor"
+            keyPassword = permanentPassword
+            storeType = "PKCS12"
+        }
+    }
     buildTypes {
         release {
+            if (signingConfigs.findByName("permanent") != null) signingConfig = signingConfigs.getByName("permanent")
             isMinifyEnabled = false
             proguardFiles(
                 getDefaultProguardFile("proguard-android-optimize.txt"),
