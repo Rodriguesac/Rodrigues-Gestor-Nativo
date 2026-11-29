@@ -62,6 +62,8 @@ kotlin {
 dependencies {
     implementation("androidx.core:core-ktx:1.17.0")
     implementation("androidx.activity:activity-ktx:1.12.4")
+    // Compatibilidade da API de permissões: mantém lint de release ativo.
+    implementation("androidx.fragment:fragment:1.8.9")
     implementation("androidx.webkit:webkit:1.14.0")
     implementation("com.squareup.okhttp3:okhttp:4.12.0")
     implementation("com.alphacephei:vosk-android:0.3.75")
