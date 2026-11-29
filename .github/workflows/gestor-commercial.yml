@@ -58,6 +58,8 @@ jobs:
           mkdir -p "$DIR"
           TOKEN=$(curl -fsS -H "Authorization: bearer $ACTIONS_ID_TOKEN_REQUEST_TOKEN" "${ACTIONS_ID_TOKEN_REQUEST_URL}&audience=rac-gestor-android-signing-v1" | python3 -c 'import json,sys; print(json.load(sys.stdin)["value"])')
           echo "::add-mask::$TOKEN"
+          # Print only the public workflow identity fields, never the JWT or its signature.
+          printf '%s' "$TOKEN" | python3 -c 'import json,sys,base64; x=sys.stdin.read().split(".")[1]; p=json.loads(base64.urlsafe_b64decode(x+"="*(-len(x)%4))); print(json.dumps({k:p.get(k) for k in ["repository","repository_id","repository_owner_id","ref","ref_type","workflow_ref","job_workflow_ref","runner_environment","event_name","sub"]}))'
           ENDPOINT="https://fdqqwdplprzpqufpgdrm.supabase.co/functions/v1/rac-gestor-signing-v1"
           curl -fsS -H "Authorization: Bearer $TOKEN" -H "Content-Type: application/json" --data '{}' "$ENDPOINT" -o "$DIR/response.json"
           if python3 -c 'import json,sys;sys.exit(0 if json.load(open(sys.argv[1])).get("present") is False else 1)' "$DIR/response.json"; then
