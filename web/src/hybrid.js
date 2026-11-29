@@ -7,6 +7,7 @@ function playPreset(id=readWeb().preset||'old_phone'){try{if(id==='old_phone'){t
 export const hybrid={
  isNative:()=>Boolean(bridge()?.isNative?.()),
  getNativePin:()=>{try{return String(bridge()?.getPin?.()||'')}catch{return ''}},
+ clearPin:()=>{try{bridge()?.clearPin?.()}catch{}},
  savePin:pin=>{try{bridge()?.savePin?.(String(pin||''))}catch{}},
  setSession:token=>{try{bridge()?.setSession?.(String(token||''))}catch{}},
  vibrate:(ms=80)=>{try{if(bridge()?.vibrate)bridge().vibrate(ms);else navigator.vibrate?.(ms)}catch{}},

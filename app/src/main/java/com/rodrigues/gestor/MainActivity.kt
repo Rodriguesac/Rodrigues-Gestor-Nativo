@@ -37,8 +37,7 @@ class MainActivity : ComponentActivity() {
 
     private val notificationPermission =
         registerForActivityResult(ActivityResultContracts.RequestPermission()) {
-            GestorConnectionService.start(this)
-            ensureVoiceAssistant()
+            if (GestorCredentials.pin.length == 6) enableOrderMonitoring()
         }
 
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -48,11 +47,12 @@ class MainActivity : ComponentActivity() {
         onBackPressedDispatcher.addCallback(this, object : OnBackPressedCallback(true) {
             override fun handleOnBackPressed() {
                 val view = webView
-                if (view?.canGoBack() == true) view.goBack() else finish()
+                if (view != null) view.evaluateJavascript("window.dispatchEvent(new Event('native:back'))", null) else finish()
             }
         })
 
-        if (GestorCredentials.load(this).length == 6) startGestor() else requestOperatorPin()
+        GestorCredentials.load(this)
+        startGestor()
     }
 
     private fun requestOperatorPin() {
@@ -90,8 +90,7 @@ class MainActivity : ComponentActivity() {
 
         NotificationHelper.createChannels(this)
         requestNotificationsIfNeeded()
-        FirebaseMessaging.getInstance().token.addOnSuccessListener(DeviceRegistrar::register)
-        GestorConnectionService.start(this)
+        if (GestorCredentials.pin.length == 6) enableOrderMonitoring()
 
         val view = WebView(this)
         webView = view
@@ -100,7 +99,7 @@ class MainActivity : ComponentActivity() {
             javaScriptEnabled = true
             domStorageEnabled = true
             databaseEnabled = true
-            allowFileAccess = true
+            allowFileAccess = false
             allowContentAccess = false
             setSupportZoom(false)
             builtInZoomControls = false
@@ -114,6 +113,14 @@ class MainActivity : ComponentActivity() {
         view.addJavascriptInterface(HybridBridge(this), "AndroidGestor")
         view.webChromeClient = WebChromeClient()
         view.webViewClient = object : WebViewClient() {
+            override fun shouldOverrideUrlLoading(view: WebView?, request: WebResourceRequest): Boolean {
+                val uri = request.url
+                if (uri.scheme == "https" && uri.host == "appassets.androidplatform.net" && uri.path?.startsWith("/assets/web/") == true) return false
+                if (request.isForMainFrame && uri.scheme in setOf("https", "tel", "geo", "mailto")) {
+                    runCatching { startActivity(Intent(Intent.ACTION_VIEW, uri)) }
+                }
+                return true
+            }
             override fun shouldInterceptRequest(view: WebView?, request: WebResourceRequest): WebResourceResponse? {
                 return assetLoader.shouldInterceptRequest(request.url)
             }
@@ -127,6 +134,19 @@ class MainActivity : ComponentActivity() {
         }
         setContentView(view)
         view.loadUrl(HYBRID_URL)
+    }
+
+    fun enableOrderMonitoring() {
+        if (GestorCredentials.pin.length != 6) return
+        FirebaseMessaging.getInstance().token.addOnSuccessListener(DeviceRegistrar::register)
+        GestorConnectionService.start(this)
+    }
+
+    fun disableOrderMonitoring() {
+        stopService(Intent(this, GestorConnectionService::class.java))
+        VoiceAssistantService.stop(this)
+        com.rodrigues.gestor.notifications.OrderRingService.stop(this)
+        FirebaseMessaging.getInstance().unsubscribeFromTopic("gestor-pedidos")
     }
 
     private fun deliverRequestedOrder() {
@@ -151,7 +171,7 @@ class MainActivity : ComponentActivity() {
     override fun onResume() {
         super.onResume()
         if (appStarted) {
-            GestorConnectionService.start(this)
+            if (GestorCredentials.pin.length == 6) GestorConnectionService.start(this)
             webView?.onResume()
         }
     }
@@ -185,7 +205,7 @@ class MainActivity : ComponentActivity() {
         ) {
             notificationPermission.launch(Manifest.permission.POST_NOTIFICATIONS)
         } else {
-            ensureVoiceAssistant()
+            if (GestorCredentials.pin.length == 6) enableOrderMonitoring()
         }
     }
 

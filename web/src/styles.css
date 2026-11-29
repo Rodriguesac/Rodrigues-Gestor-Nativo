@@ -162,3 +162,20 @@ main{padding:22px 18px 112px}
 .manual-dispatch-choices>button.secondary{background:#f5ebfa;color:#521176;border:1px solid #dac6e7}
 .manual-dispatch-choices>button:disabled{opacity:.48;cursor:default}
 .manual-dispatch-choices .error{font-size:12px;line-height:1.5;padding:11px;border-radius:12px}
+
+/* Rodrigues Gestor 3.4 — operational, compact, high contrast. */
+:root{--purple:#59116c;--purple-light:#f2e7f6;--gold:#ffce45;--muted:#655d70;--border:#e8e0ec;background:#f7f5f9}
+.topbar{background:#40104f;color:white;border-bottom:3px solid var(--gold);backdrop-filter:none}
+.brand-mobile small{color:#e5d6ea}.brand-mobile img{border-radius:9px;background:#fff;padding:3px}
+.topbar .bell{background:#ffffff18;color:white}.store-pill.open{background:#e7f7ed;color:#17663e}
+.order-card.compact{border-radius:15px;border-left:4px solid #bba3c6;padding:14px;box-shadow:0 2px 8px #30113908}
+.order-card.compact.new{border-color:#e8bb48;border-left-color:#edb626;background:#fffaf0}
+.order-card.compact.delivery{border-left-color:#26945a}.order-card.compact.ready{border-left-color:#5b9a72}
+.order-card.compact.late{border-left-color:#c13c46}
+.card-actions{display:flex;gap:8px;align-items:stretch;margin-top:12px}
+.card-actions .card-primary{flex:1;width:auto;margin:0;min-height:44px;background:var(--purple);color:white;border:0;font-size:13px}
+.card-actions .card-print{display:flex;align-items:center;justify-content:center;gap:5px;padding:8px 10px;min-height:44px;font-size:12px;color:var(--purple);flex:0 0 auto}
+.card-print svg{width:17px;height:17px}.payment-tag.paid{color:#12613a;background:#e6f6eb;border-radius:7px;padding:4px 7px}
+.stats{grid-template-columns:repeat(4,minmax(0,1fr))}.stat{min-width:0}.stat.on{background:var(--purple);color:white}.stat.on b,.stat.on span{color:white}
+.detail-appbar{background:#40104f;color:white}.detail-appbar small{color:#e5d6ea}.detail-appbar button{color:white;background:transparent}
+@media(max-width:600px){.stats{gap:6px}.stat{min-height:66px;padding:8px 4px;align-items:center}.stat span{font-size:11px}.stat b{font-size:23px}.page-heading h1{font-size:24px}.topbar .brand-mobile b{font-size:15px}.bottom{background:#40104f;color:white}.bottom button{background:transparent;color:#f6eafa}.bottom button.on{background:#ffffff16;color:var(--gold)}.bottom b{font-size:11px}.card-actions .card-primary{min-width:0}.card-actions .card-print{min-width:86px}.order-card.compact h3{overflow-wrap:anywhere}}

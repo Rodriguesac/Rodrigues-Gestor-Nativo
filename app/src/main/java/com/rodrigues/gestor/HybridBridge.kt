@@ -36,6 +36,13 @@ class HybridBridge(
     @JavascriptInterface
     fun savePin(pin: String) {
         GestorCredentials.save(activity, pin)
+        activity.runOnUiThread { (activity as? MainActivity)?.enableOrderMonitoring() }
+    }
+
+    @JavascriptInterface
+    fun clearPin() {
+        GestorCredentials.clear()
+        activity.runOnUiThread { (activity as? MainActivity)?.disableOrderMonitoring() }
     }
 
     @JavascriptInterface
