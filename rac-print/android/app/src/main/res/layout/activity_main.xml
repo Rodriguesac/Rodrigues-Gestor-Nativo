@@ -53,6 +53,11 @@
       <TextView android:layout_width="match_parent" android:layout_height="wrap_content"
         android:text="Cópias (1 a 3)" android:textColor="@color/muted" android:paddingTop="7dp"/>
       <Spinner android:id="@+id/copies" android:layout_width="match_parent" android:layout_height="45dp"/>
+      <CheckBox android:id="@+id/poster" android:layout_width="match_parent" android:layout_height="wrap_content" android:text="Modo pôster USB — tamanho real, corte por página"/>
+      <TextView android:layout_width="match_parent" android:layout_height="wrap_content" android:text="Proteção térmica USB: distância entre pausas" android:textColor="@color/muted"/>
+      <Spinner android:id="@+id/posterStep" android:layout_width="match_parent" android:layout_height="45dp"/>
+      <TextView android:layout_width="match_parent" android:layout_height="wrap_content" android:text="Tempo de descanso (60 s entre tiras longas)" android:textColor="@color/muted"/>
+      <Spinner android:id="@+id/posterPause" android:layout_width="match_parent" android:layout_height="45dp"/>
       <Button android:id="@+id/print" android:layout_width="match_parent" android:layout_height="52dp"
         android:background="@drawable/button_primary" android:text="IMPRIMIR" android:textColor="#FFFFFF"
         android:textStyle="bold" android:layout_marginTop="12dp"/>
@@ -60,7 +65,7 @@
         android:background="@drawable/button_secondary" android:text="Imprimir cupom de teste" android:textColor="@color/purple"/>
     </LinearLayout>
     <TextView android:id="@+id/jobStatus" android:layout_width="match_parent" android:layout_height="wrap_content"
-      android:text="Versão 0.3.0 • USB CDC + Wi-Fi local" android:textColor="@color/muted"
+      android:text="Versão 0.4.0 • USB CDC + proteção térmica" android:textColor="@color/muted"
       android:gravity="center" android:padding="18dp"/>
   </LinearLayout>
 </ScrollView>

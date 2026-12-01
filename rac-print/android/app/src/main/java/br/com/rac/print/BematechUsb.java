@@ -20,6 +20,19 @@ final class BematechUsb implements AutoCloseable {
     private final UsbDeviceConnection connection;
     private final UsbInterface control, data;
     private final UsbEndpoint out, in;
+    private static long coolUntil = 0L;
+    private static long lastLongRaster = 0L;
+    private static void waitCool(BooleanSupplier stop, java.util.function.Consumer<String> status) throws Exception {
+        while (android.os.SystemClock.elapsedRealtime() < coolUntil) {
+            if (stop.getAsBoolean() || Thread.currentThread().isInterrupted()) throw new Exception("Impressão cancelada.");
+            long left = coolUntil - android.os.SystemClock.elapsedRealtime();
+            if(left <= 0) break;
+            status.accept("Resfriando: " + ((left+999)/1000) + " s — não corte o papel");
+            Thread.sleep(Math.min(1000L,left));
+        }
+    }
+    private static void coolFor(int seconds) { coolUntil = Math.max(coolUntil, android.os.SystemClock.elapsedRealtime() + seconds*1000L); }
+
 
     static UsbManager manager(Context c) { return (UsbManager)c.getSystemService(Context.USB_SERVICE); }
     static UsbDevice device(Context c) {
@@ -89,11 +102,23 @@ final class BematechUsb implements AutoCloseable {
         // Unknown command mode: feed only; avoid an incorrect cut command.
     }
     static synchronized void test(Context c) throws Exception {
+        coolUntil=Math.max(coolUntil,lastLongRaster);
+        waitCool(()->false, s->{});
         try(BematechUsb u=new BematechUsb(c)){
             u.send("RODRIGUES ACAI E CIA\nTESTE USB CDC - RAC PRINT\n\n\n".getBytes(StandardCharsets.US_ASCII));
         }
     }
     static synchronized void print(Context c,byte[] pdf,int copies,int width,BooleanSupplier stop) throws Exception {
+        print(c,pdf,copies,width,stop,s->{});
+    }
+    static synchronized void print(Context c,byte[] pdf,int copies,int width,BooleanSupplier stop,java.util.function.Consumer<String> status) throws Exception {
+        android.content.SharedPreferences settings=c.getSharedPreferences("rac_print_settings",Context.MODE_PRIVATE);
+        final boolean poster=settings.getBoolean("poster",false);
+        final int stepMm=settings.getInt("poster_mm",200)==100?100:200;
+        final int pauseSec=settings.getInt("poster_pause",20)==30?30:20;
+        final int stepRows=(int)Math.round(stepMm*203.0/25.4);
+        coolUntil=Math.max(coolUntil,lastLongRaster);
+        waitCool(stop,status);
         if(copies<1 || copies>3 || (width!=384 && width!=576)) throw new Exception("Configuração inválida.");
         File temp=File.createTempFile("rac-usb-", ".pdf",c.getCacheDir());
         try {
@@ -106,16 +131,24 @@ final class BematechUsb implements AutoCloseable {
                 for(int copy=0;copy<copies;copy++){
                     for(int p=0;p<renderer.getPageCount();p++){
                         try(PdfRenderer.Page page=renderer.openPage(p)){
-                            float scale=(float)width/page.getWidth();
+                            if(poster && page.getWidth()*25.4/72.0 > width*25.4/203.0+10.0) throw new Exception("Pôster: use PDF de bobina, não A4.");
+                            float scale=poster?203f/72f:(float)width/page.getWidth();
+                            float shift=poster?(width-page.getWidth()*scale)/2f:0f;
                             int height=(int)Math.ceil(page.getHeight()*scale);
                             if(height<=0 || height>60000) throw new Exception("Página muito longa.");
-                            for(int y=0;y<height;y+=128){
+                            final boolean longPage=poster || height>stepRows;
+                            for(int y=0;y<height;){
+                                if(longPage && y>0 && y%stepRows==0) {
+                                    coolFor(pauseSec); waitCool(stop,status);
+                                }
                                 if(stop.getAsBoolean()) throw new Exception("Impressão cancelada.");
-                                int rows=Math.min(128,height-y), stride=width/8;
+                                status.accept("Imprimindo página "+(p+1)+"/"+renderer.getPageCount()+" — "+(100L*y/height)+"%");
+                                if(stop.getAsBoolean()) throw new Exception("Impressão cancelada.");
+                                int rows=Math.min(Math.min(128,height-y),longPage?stepRows-y%stepRows:128), stride=width/8;
                                 Bitmap bitmap=Bitmap.createBitmap(width,rows,Bitmap.Config.ARGB_8888);
                                 try{
                                     bitmap.eraseColor(Color.WHITE);
-                                    Matrix matrix=new Matrix(); matrix.setScale(scale,scale);matrix.postTranslate(0,-y);
+                                    Matrix matrix=new Matrix(); matrix.setScale(scale,scale);matrix.postTranslate(shift,-y);
                                     page.render(bitmap,null,matrix,PdfRenderer.Page.RENDER_MODE_FOR_PRINT);
                                     byte[] raster=new byte[8+stride*rows];
                                     raster[0]=0x1d;raster[1]=0x76;raster[2]=0x30;
@@ -130,12 +163,18 @@ final class BematechUsb implements AutoCloseable {
                                                 raster[8+row*stride+x/8]|=(byte)(0x80>>(x%8));
                                         }
                                     }
+                                    if(longPage) lastLongRaster=android.os.SystemClock.elapsedRealtime()+60000L;
                                     u.send(raster);
+                                    if(longPage) lastLongRaster=android.os.SystemClock.elapsedRealtime()+60000L;
                                 } finally {bitmap.recycle();}
+                                y+=rows;
+                                if(longPage && y==height) coolUntil=Math.max(coolUntil,lastLongRaster);
                             }
+                            if(poster) u.cut(mode);
+                            if(longPage && (p+1<renderer.getPageCount() || copy+1<copies)) waitCool(stop,status);
                         }
                     }
-                    u.cut(mode);
+                    if(!poster) u.cut(mode);
                 }
             }
         } finally {temp.delete();}

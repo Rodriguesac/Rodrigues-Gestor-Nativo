@@ -37,10 +37,10 @@ public class MainActivity extends Activity {
     private static final int PICK_FILE = 110;
     private static final int MAX_BYTES = 15 * 1024 * 1024;
     private EditText ip, token, receipt;
-    private android.widget.CheckBox usbMode, narrow;
+    private android.widget.CheckBox usbMode, narrow, poster;
     private android.content.BroadcastReceiver usbReceiver;
     private TextView fileName, connectionStatus, jobStatus;
-    private Spinner copies;
+    private Spinner copies, posterStep, posterPause;
     private Uri selectedFile;
     private final ExecutorService worker = Executors.newSingleThreadExecutor();
 
@@ -59,6 +59,14 @@ public class MainActivity extends Activity {
         android.content.SharedPreferences settings = getSharedPreferences("rac_print_settings", MODE_PRIVATE);
         usbMode = findViewById(R.id.usbMode);
         narrow = findViewById(R.id.narrow);
+        poster=findViewById(R.id.poster);
+        posterStep=findViewById(R.id.posterStep);
+        posterPause=findViewById(R.id.posterPause);
+        posterStep.setAdapter(new ArrayAdapter<>(this, android.R.layout.simple_spinner_dropdown_item,new String[]{"20 cm","10 cm"}));
+        posterPause.setAdapter(new ArrayAdapter<>(this, android.R.layout.simple_spinner_dropdown_item,new String[]{"20 segundos","30 segundos"}));
+        poster.setChecked(settings.getBoolean("poster",false));
+        posterStep.setSelection(settings.getInt("poster_mm",200)==100?1:0);
+        posterPause.setSelection(settings.getInt("poster_pause",20)==30?1:0);
         usbMode.setChecked(settings.getBoolean("usb", true));
         narrow.setChecked(settings.getBoolean("narrow", false));
         usbMode.setOnCheckedChangeListener((b,v) -> saveConnection());
@@ -142,6 +150,8 @@ public class MainActivity extends Activity {
     private void saveConnection() {
         getSharedPreferences("rac_print_settings", MODE_PRIVATE).edit()
                 .putBoolean("usb", usbMode.isChecked()).putBoolean("narrow", narrow.isChecked())
+                .putBoolean("poster",poster.isChecked()).putInt("poster_mm",posterStep.getSelectedItemPosition()==1?100:200)
+                .putInt("poster_pause",posterPause.getSelectedItemPosition()==1?30:20)
                 .putString("ip", ip.getText().toString().trim())
                 .putString("token", token.getText().toString().trim()).apply();
     }
@@ -208,7 +218,7 @@ public class MainActivity extends Activity {
             worker.execute(() -> {
                 try {
                     if(test) BematechUsb.test(this);
-                    else BematechUsb.print(this, file!=null?toPdf(file):receiptToPdf(text),count,width,()->false);
+                    else BematechUsb.print(this, file!=null?toPdf(file):receiptToPdf(text),count,width,()->false,s->show(jobStatus,s));
                     show(jobStatus,"Dados enviados à Bematech. Confira o papel.");
                 } catch(Exception e) { show(jobStatus,"Falha USB: "+e.getMessage()); }
             });

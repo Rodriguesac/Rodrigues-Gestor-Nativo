@@ -55,6 +55,7 @@ public final class RacPrintService extends PrintService {
             String key = preferences().getString("token", "");
             final boolean usb = preferences().getBoolean("usb", true);
             final boolean narrow = preferences().getBoolean("narrow", false);
+            final boolean poster = usb && preferences().getBoolean("poster",false);
             if (!usb && (host.isEmpty() || key.length() < 16)) return;
             worker.execute(() -> {
                 boolean reachable = false;
@@ -72,7 +73,7 @@ public final class RacPrintService extends PrintService {
                     if (destroyed || isDestroyed()) return;
                     PrinterId id = generatePrinterId("impressora-do-pc");
                     PrintAttributes.MediaSize roll = new PrintAttributes.MediaSize(
-                            narrow ? "rac_58mm" : "rac_80mm", narrow ? "Bobina 58 mm" : "Bobina 80 mm", narrow ? 2283 : 3150, 11000);
+                            narrow ? "rac_58mm" : "rac_80mm", narrow ? "Bobina 58 mm" : "Bobina 80 mm", narrow ? 2283 : 3150, poster ? 39370 : 11000);
                     PrinterCapabilitiesInfo capabilities = new PrinterCapabilitiesInfo.Builder(id)
                             .addMediaSize(roll, true)
                             .addResolution(new PrintAttributes.Resolution(

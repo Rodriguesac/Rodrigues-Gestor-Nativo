@@ -101,9 +101,9 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          cp release/android/app-debug.apk RAC-Print-USB-v0.3.0.apk
-          if gh release view rac-print-v0.3.0 --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
-            gh release upload rac-print-v0.3.0 RAC-Print-USB-v0.3.0.apk --repo "$GITHUB_REPOSITORY" --clobber
+          cp release/android/app-debug.apk RAC-Print-USB-v0.4.0.apk
+          if gh release view rac-print-v0.4.0 --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
+            gh release upload rac-print-v0.4.0 RAC-Print-USB-v0.4.0.apk --repo "$GITHUB_REPOSITORY" --clobber
           else
-            gh release create rac-print-v0.3.0 RAC-Print-USB-v0.3.0.apk --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" --title "RAC Print USB v0.3.0" --notes "USB CDC Bematech MP-4200 TH; PDF renderizado em comandos raster; teste de hardware pendente; Wi-Fi preservado." --prerelease
+            gh release create rac-print-v0.4.0 RAC-Print-USB-v0.4.0.apk --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" --title "RAC Print USB v0.4.0" --notes "Modo pôster USB, pausas entre blocos e descanso entre tiras; teste de hardware pendente; Wi-Fi preservado." --prerelease
           fi
