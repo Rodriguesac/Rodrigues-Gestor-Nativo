@@ -113,9 +113,13 @@ final class BematechUsb implements AutoCloseable {
     }
     static synchronized void print(Context c,byte[] pdf,int copies,int width,BooleanSupplier stop,java.util.function.Consumer<String> status) throws Exception {
         android.content.SharedPreferences settings=c.getSharedPreferences("rac_print_settings",Context.MODE_PRIVATE);
+        print(c,pdf,copies,width,stop,status,"",settings.getInt("page_pause",60));
+    }
+    static synchronized void print(Context c,byte[] pdf,int copies,int width,BooleanSupplier stop,java.util.function.Consumer<String> status,String pages,int interval) throws Exception {
+        android.content.SharedPreferences settings=c.getSharedPreferences("rac_print_settings",Context.MODE_PRIVATE);
         final boolean poster=settings.getBoolean("poster",false);
         final int stepMm=settings.getInt("poster_mm",200)==100?100:200;
-        final int pauseSec=settings.getInt("poster_pause",20)==30?30:20;
+        final int pauseSec=PageSelection.blockPause(settings.getInt("poster_pause",20));
         final int stepRows=(int)Math.round(stepMm*203.0/25.4);
         coolUntil=Math.max(coolUntil,lastLongRaster);
         waitCool(stop,status);
@@ -125,11 +129,19 @@ final class BematechUsb implements AutoCloseable {
             try(FileOutputStream f=new FileOutputStream(temp)){f.write(pdf);}
             try(ParcelFileDescriptor fd=ParcelFileDescriptor.open(temp,ParcelFileDescriptor.MODE_READ_ONLY);
                 PdfRenderer renderer=new PdfRenderer(fd); BematechUsb u=new BematechUsb(c)){
+                int[] selected=PageSelection.parse(pages,renderer.getPageCount());
+                // Validate every selected page before any raster is sent.
+                for(int p:selected){try(PdfRenderer.Page page=renderer.openPage(p)){
+                    if(poster && page.getWidth()*25.4/72.0 > width*25.4/203.0+10.0) throw new Exception("Pôster: use PDF de bobina, não A4.");
+                    float scale=poster?203f/72f:(float)width/page.getWidth();
+                    if(Math.ceil(page.getHeight()*scale)>60000)throw new Exception("Página muito longa.");
+                }}
                 int mode=u.mode();
                 u.send(new byte[]{0x1b,0x40});
                 if(mode==1) u.send(new byte[]{0x1d,0x57,(byte)(width&255),(byte)(width>>8)});
                 for(int copy=0;copy<copies;copy++){
-                    for(int p=0;p<renderer.getPageCount();p++){
+                    for(int position=0;position<selected.length;position++){
+                        int p=selected[position];
                         try(PdfRenderer.Page page=renderer.openPage(p)){
                             if(poster && page.getWidth()*25.4/72.0 > width*25.4/203.0+10.0) throw new Exception("Pôster: use PDF de bobina, não A4.");
                             float scale=poster?203f/72f:(float)width/page.getWidth();
@@ -171,7 +183,10 @@ final class BematechUsb implements AutoCloseable {
                                 if(longPage && y==height) coolUntil=Math.max(coolUntil,lastLongRaster);
                             }
                             if(poster) u.cut(mode);
-                            if(longPage && (p+1<renderer.getPageCount() || copy+1<copies)) waitCool(stop,status);
+                            if(position+1<selected.length || copy+1<copies){
+                                coolFor(PageSelection.betweenPages(interval,longPage));
+                                waitCool(stop,status);
+                            }
                         }
                     }
                     if(!poster) u.cut(mode);

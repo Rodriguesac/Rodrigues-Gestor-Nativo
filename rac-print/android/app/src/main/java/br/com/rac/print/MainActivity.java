@@ -41,6 +41,14 @@ public class MainActivity extends Activity {
     private android.content.BroadcastReceiver usbReceiver;
     private TextView fileName, connectionStatus, jobStatus;
     private Spinner copies, posterStep, posterPause;
+    private EditText pageRange, pagePause;
+    private android.widget.ImageView preview;
+    private TextView previewLabel;
+    private Button prevPage,nextPage,viewPage;
+    private int previewPage=0, previewCount=0, previewGeneration=0;
+    private Bitmap previewBitmap;
+    private boolean printing=false;
+    private static final int[] BLOCK_PAUSES={20,30,45,60,90,120};
     private Uri selectedFile;
     private final ExecutorService worker = Executors.newSingleThreadExecutor();
 
@@ -63,10 +71,24 @@ public class MainActivity extends Activity {
         posterStep=findViewById(R.id.posterStep);
         posterPause=findViewById(R.id.posterPause);
         posterStep.setAdapter(new ArrayAdapter<>(this, android.R.layout.simple_spinner_dropdown_item,new String[]{"20 cm","10 cm"}));
-        posterPause.setAdapter(new ArrayAdapter<>(this, android.R.layout.simple_spinner_dropdown_item,new String[]{"20 segundos","30 segundos"}));
+        posterPause.setAdapter(new ArrayAdapter<>(this, android.R.layout.simple_spinner_dropdown_item,new String[]{"20 segundos","30 segundos","45 segundos","60 segundos","90 segundos","120 segundos"}));
+        pageRange=findViewById(R.id.pageRange);
+        pagePause=findViewById(R.id.pagePause);
+        pagePause.setText(String.valueOf(settings.getInt("page_pause",60)));
+        preview=findViewById(R.id.preview);
+        previewLabel=findViewById(R.id.previewLabel);
+        prevPage=findViewById(R.id.prevPage);
+        nextPage=findViewById(R.id.nextPage);
+        viewPage=findViewById(R.id.viewPage);
+        prevPage.setOnClickListener(v->loadPreview(previewPage-1));
+        nextPage.setOnClickListener(v->loadPreview(previewPage+1));
+        viewPage.setOnClickListener(v->openPreview());
+        findViewById(R.id.onlyPage).setOnClickListener(v->{if(previewCount>0)pageRange.setText(String.valueOf(previewPage+1));});
+        findViewById(R.id.allPages).setOnClickListener(v->pageRange.setText(""));
+        refreshPreviewControls();
         poster.setChecked(settings.getBoolean("poster",false));
         posterStep.setSelection(settings.getInt("poster_mm",200)==100?1:0);
-        posterPause.setSelection(settings.getInt("poster_pause",20)==30?1:0);
+        for(int i=0;i<BLOCK_PAUSES.length;i++)if(BLOCK_PAUSES[i]==settings.getInt("poster_pause",20))posterPause.setSelection(i);
         usbMode.setChecked(settings.getBoolean("usb", true));
         narrow.setChecked(settings.getBoolean("narrow", false));
         usbMode.setOnCheckedChangeListener((b,v) -> saveConnection());
@@ -125,7 +147,7 @@ public class MainActivity extends Activity {
             if (uri != null) setDocument(uri);
             else {
                 CharSequence txt = intent.getCharSequenceExtra(Intent.EXTRA_TEXT);
-                if (txt != null) { selectedFile = null; fileName.setText("Texto compartilhado"); receipt.setText(txt); }
+                if (txt != null) { selectedFile = null; clearPreview(); pageRange.setText(""); fileName.setText("Texto compartilhado"); receipt.setText(txt); }
             }
         } else if (Intent.ACTION_VIEW.equals(intent.getAction())) {
             setDocument(intent.getData());
@@ -136,7 +158,78 @@ public class MainActivity extends Activity {
         if (uri == null) return;
         selectedFile = uri;
         fileName.setText(displayName(uri));
-        jobStatus.setText("Documento pronto para impressão");
+        jobStatus.setText("Documento selecionado. Carregando visualização...");
+        clearPreview(); pageRange.setText(""); loadPreview(0);
+    }
+
+    private void clearPreview(){
+        previewGeneration++; previewPage=0;previewCount=0;
+        preview.setImageDrawable(null);previewBitmap=null;
+        previewLabel.setText("Nenhum documento visualizado");
+        refreshPreviewControls();
+    }
+    private void refreshPreviewControls(){
+        prevPage.setEnabled(!printing&&previewPage>0);
+        nextPage.setEnabled(!printing&&previewPage+1<previewCount);
+        viewPage.setEnabled(!printing&&previewBitmap!=null);
+        findViewById(R.id.onlyPage).setEnabled(!printing&&previewCount>0);
+    }
+    private void loadPreview(int index){
+        if(selectedFile==null||printing||index<0||(previewCount>0&&index>=previewCount))return;
+        final Uri uri=selectedFile; final int generation=++previewGeneration;
+        previewLabel.setText("Carregando página...");
+        prevPage.setEnabled(false);nextPage.setEnabled(false);viewPage.setEnabled(false);
+        findViewById(R.id.onlyPage).setEnabled(false);
+        worker.execute(()->{
+            java.io.File temp=null;Bitmap bitmap=null;
+            try {
+                temp=java.io.File.createTempFile("rac-preview-", ".pdf",getCacheDir());
+                try(java.io.FileOutputStream out=new java.io.FileOutputStream(temp)){out.write(toPdf(uri));}
+                int total;
+                try(android.graphics.pdf.PdfRenderer renderer=new android.graphics.pdf.PdfRenderer(android.os.ParcelFileDescriptor.open(temp,android.os.ParcelFileDescriptor.MODE_READ_ONLY))){
+                    total=renderer.getPageCount();
+                    if(index>=total)throw new Exception("Página inexistente.");
+                    try(android.graphics.pdf.PdfRenderer.Page page=renderer.openPage(index)){
+                        float scale=Math.min(576f/page.getWidth(),11000f/page.getHeight());
+                        int pw=Math.max(1,(int)Math.ceil(page.getWidth()*scale)),ph=Math.max(1,(int)Math.ceil(page.getHeight()*scale));
+                        bitmap=Bitmap.createBitmap(pw,ph,Bitmap.Config.ARGB_8888);bitmap.eraseColor(Color.WHITE);
+                        android.graphics.Matrix matrix=new android.graphics.Matrix();matrix.setScale(scale,scale);
+                        page.render(bitmap,null,matrix,android.graphics.pdf.PdfRenderer.Page.RENDER_MODE_FOR_DISPLAY);
+                    }
+                }
+                final Bitmap rendered=bitmap;final int pages=total;
+                runOnUiThread(()->{
+                    if(isDestroyed()||generation!=previewGeneration){rendered.recycle();return;}
+                    previewBitmap=rendered;preview.setImageBitmap(rendered);previewPage=index;previewCount=pages;
+                    previewLabel.setText("Página "+(index+1)+" de "+pages);jobStatus.setText("Documento pronto para impressão");refreshPreviewControls();
+                });
+            }catch(Exception ex){
+                if(bitmap!=null)bitmap.recycle();
+                runOnUiThread(()->{if(!isDestroyed()&&generation==previewGeneration){previewLabel.setText("Não foi possível visualizar: "+ex.getMessage());refreshPreviewControls();}});
+            }finally{if(temp!=null)temp.delete();}
+        });
+    }
+    private void openPreview(){
+        if(previewBitmap==null)return;
+        android.widget.ScrollView scroll=new android.widget.ScrollView(this);
+        android.widget.ImageView image=new android.widget.ImageView(this);
+        image.setAdjustViewBounds(true); image.setScaleType(android.widget.ImageView.ScaleType.FIT_CENTER);
+        image.setImageBitmap(previewBitmap);
+        scroll.addView(image,new android.widget.ScrollView.LayoutParams(-1,-2));
+        new android.app.AlertDialog.Builder(this).setTitle("Página "+(previewPage+1)+" de "+previewCount)
+            .setView(scroll).setPositiveButton("Fechar",null).show();
+    }
+    private int readPagePause(){
+        String value=pagePause.getText().toString().trim();
+        if(value.isEmpty())return 60;
+        try{int n=Integer.parseInt(value);if(n>=0&&n<=300)return n;}catch(NumberFormatException ignored){}
+        throw new IllegalArgumentException("Intervalo entre páginas: 0 a 300 segundos.");
+    }
+    private void setPrinting(boolean active){
+        printing=active;
+        for(int id:new int[]{R.id.print,R.id.test,R.id.selectFile,R.id.pageRange,R.id.pagePause,R.id.poster,R.id.posterStep,R.id.posterPause,R.id.copies,R.id.usbMode,R.id.narrow,R.id.allPages})
+            findViewById(id).setEnabled(!active);
+        refreshPreviewControls();
     }
 
     private String displayName(Uri uri) {
@@ -151,11 +244,13 @@ public class MainActivity extends Activity {
         getSharedPreferences("rac_print_settings", MODE_PRIVATE).edit()
                 .putBoolean("usb", usbMode.isChecked()).putBoolean("narrow", narrow.isChecked())
                 .putBoolean("poster",poster.isChecked()).putInt("poster_mm",posterStep.getSelectedItemPosition()==1?100:200)
-                .putInt("poster_pause",posterPause.getSelectedItemPosition()==1?30:20)
+                .putInt("poster_pause",BLOCK_PAUSES[Math.max(0,posterPause.getSelectedItemPosition())])
+                .putInt("page_pause",safePagePause())
                 .putString("ip", ip.getText().toString().trim())
                 .putString("token", token.getText().toString().trim()).apply();
     }
 
+    private int safePagePause(){try{return readPagePause();}catch(Exception ignored){return 60;}}
     private String serverUrl() {
         String host = ip.getText().toString().trim();
         if (host.startsWith("http://")) host = host.substring(7);
@@ -206,6 +301,14 @@ public class MainActivity extends Activity {
     }
 
     private void print(boolean test) {
+        if(printing)return;
+        final int interval;
+        try{interval=readPagePause();}catch(Exception ex){jobStatus.setText(ex.getMessage());return;}
+        final String pages=test?"":pageRange.getText().toString().trim();
+        if(!test&&!usbMode.isChecked()&&!pages.isEmpty()&&!pages.equalsIgnoreCase("todas")){
+            jobStatus.setText("Seleção de páginas disponível no USB direto. Para Wi-Fi, use o menu Imprimir do Android.");return;
+        }
+        if(!test&&previewCount>0)try{PageSelection.parse(pages,previewCount);}catch(Exception ex){jobStatus.setText(ex.getMessage());return;}
         saveConnection();
         if (usbMode.isChecked()) {
             if (!BematechUsb.ready(this)) { runCheck(); jobStatus.setText("Autorize o USB e toque em imprimir novamente."); return; }
@@ -215,12 +318,14 @@ public class MainActivity extends Activity {
             final int width = narrow.isChecked()?384:576;
             if (!test && file==null && text.trim().isEmpty()) { jobStatus.setText("Escolha um documento ou digite um cupom."); return; }
             jobStatus.setText("Imprimindo diretamente pelo USB...");
+            setPrinting(true);
             worker.execute(() -> {
                 try {
                     if(test) BematechUsb.test(this);
-                    else BematechUsb.print(this, file!=null?toPdf(file):receiptToPdf(text),count,width,()->false,s->show(jobStatus,s));
+                    else BematechUsb.print(this, file!=null?toPdf(file):receiptToPdf(text),count,width,()->false,s->show(jobStatus,s),pages,interval);
                     show(jobStatus,"Dados enviados à Bematech. Confira o papel.");
                 } catch(Exception e) { show(jobStatus,"Falha USB: "+e.getMessage()); }
+                finally{runOnUiThread(()->{if(!isDestroyed())setPrinting(false);});}
             });
             return;
         }

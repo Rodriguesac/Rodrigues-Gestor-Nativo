@@ -21,6 +21,15 @@ jobs:
           python-version: '3.11'
       - run: python -m pip install Pillow==11.3.0
       - run: python -m unittest discover -s rac-print/tests -v
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - name: Testar seleção de páginas e pausas
+        run: |
+          mkdir -p /tmp/rac-page-test
+          javac -d /tmp/rac-page-test rac-print/android/app/src/main/java/br/com/rac/print/PageSelection.java rac-print/tests/PageSelectionTest.java
+          java -cp /tmp/rac-page-test br.com.rac.print.PageSelectionTest
 
   android:
     name: APK Android
@@ -101,9 +110,9 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          cp release/android/app-debug.apk RAC-Print-USB-v0.4.0.apk
-          if gh release view rac-print-v0.4.0 --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
-            gh release upload rac-print-v0.4.0 RAC-Print-USB-v0.4.0.apk --repo "$GITHUB_REPOSITORY" --clobber
+          cp release/android/app-debug.apk RAC-Print-USB-v0.5.0.apk
+          if gh release view rac-print-v0.5.0 --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
+            gh release upload rac-print-v0.5.0 RAC-Print-USB-v0.5.0.apk --repo "$GITHUB_REPOSITORY" --clobber
           else
-            gh release create rac-print-v0.4.0 RAC-Print-USB-v0.4.0.apk --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" --title "RAC Print USB v0.4.0" --notes "Modo pôster USB, pausas entre blocos e descanso entre tiras; teste de hardware pendente; Wi-Fi preservado." --prerelease
+            gh release create rac-print-v0.5.0 RAC-Print-USB-v0.5.0.apk --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" --title "RAC Print USB v0.5.0" --notes "Visualizador PDF, seleção de páginas USB e intervalo configurável; proteção térmica preservada; teste de hardware pendente." --prerelease
           fi
