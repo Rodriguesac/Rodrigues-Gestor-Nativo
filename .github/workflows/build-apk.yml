@@ -3,7 +3,7 @@ name: Gerar APK Rodrigues Gestor Hybrid
 on:
   workflow_dispatch:
   push:
-    branches: [ "main", "master", "feature/rodrigues-voz-v1", "work/gestor-mobile-refino-2026-09-29" ]
+    branches: [ "fix/gestor-341-realtime-eventos" ]
 
 permissions:
   contents: read
@@ -77,11 +77,11 @@ jobs:
         run: gradle :app:assembleDebug --stacktrace
 
       - name: Renomear APK
-        run: cp app/build/outputs/apk/debug/app-debug.apk Rodrigues-Gestor-v3.4.0-Mobile-debug.apk
+        run: cp app/build/outputs/apk/debug/app-debug.apk Rodrigues-Gestor-v3.4.1-Realtime-Mobile-debug.apk
 
       - name: Verificar APK e assinatura
         run: |
-          APK=Rodrigues-Gestor-v3.4.0-Mobile-debug.apk
+          APK=Rodrigues-Gestor-v3.4.1-Realtime-Mobile-debug.apk
           test -s "$APK"
           unzip -t "$APK" | tail -n 1
           "$ANDROID_HOME/build-tools/35.0.0/apksigner" verify --verbose --print-certs "$APK"
@@ -91,36 +91,7 @@ jobs:
       - name: Disponibilizar APK
         uses: actions/upload-artifact@v4
         with:
-          name: Rodrigues-Gestor-3.4.0-Mobile-APK
-          path: Rodrigues-Gestor-v3.4.0-Mobile-debug.apk
+          name: Rodrigues-Gestor-3.4.1-Realtime-Mobile-APK
+          path: Rodrigues-Gestor-v3.4.1-Realtime-Mobile-debug.apk
           retention-days: 30
           if-no-files-found: error
-
-  release:
-    name: Publicar link direto do APK
-    runs-on: ubuntu-latest
-    needs: build
-    if: false
-    permissions:
-      contents: write
-    steps:
-      - name: Baixar o APK validado
-        uses: actions/download-artifact@v4
-        with:
-          name: Rodrigues-Gestor-3.4.0-Mobile-APK
-          path: dist
-
-      - name: Publicar APK de teste v3.4.0
-        env:
-          GH_TOKEN: ${{ github.token }}
-        run: |
-          APK=dist/Rodrigues-Gestor-v3.4.0-Mobile-debug.apk
-          test -s "$APK"
-          if gh release view gestor-acai-v3.4.0-teste --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
-            gh release upload gestor-acai-v3.4.0-teste "$APK" --clobber --repo "$GITHUB_REPOSITORY"
-          else
-            gh release create gestor-acai-v3.4.0-teste "$APK" --repo "$GITHUB_REPOSITORY" \
-              --target "$GITHUB_SHA" --title "Rodrigues Gestor v3.4.0 — central de pedidos (teste)" \
-              --notes "Candidato de teste: redesign operacional, sincronização de segurança, impressão rápida e acesso. Assinatura de debug; não é distribuição comercial definitiva. Requer validação no Android e impressora." \
-              --prerelease
-          fi
